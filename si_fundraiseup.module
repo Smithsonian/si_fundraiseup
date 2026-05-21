@@ -10,9 +10,10 @@ use Drupal\Core\Render\Markup;
 
 function si_fundraiseup_page_attachments(array &$attachments) {
 
-	$path_args = explode('/', trim(\Drupal::service('path.current')->getPath(), '/'));
-	if ($path_args[0] !== 'admin' && preg_match('/(?:\.add_|\.edit_|mercury_editor)/m', \Drupal::routeMatch()->getRouteName()) == FALSE) {
-		$config = \Drupal::service('config.factory')->get('si_fundraiseup.settings');
+//	$path_args = explode('/', trim(\Drupal::service('path.current')->getPath(), '/'));
+//	if ($path_args[0] !== 'admin' && preg_match('/(?:\.add_|\.edit_|mercury_editor)/m', \Drupal::routeMatch()->getRouteName()) == FALSE) {
+	if (!\Drupal::service('router.admin_context')->isAdminRoute()) {
+	$config = \Drupal::service('config.factory')->get('si_fundraiseup.settings');
 		if ($code = $config->get('code')) {
 			$script = "(function(w,d,s,n,a){if(!w[n]){var l='call,catch,on,once,set,then,track,openCheckout'
 .split(','),i,o=function(n){return'function'==typeof n?o.l.push([arguments])&&o
