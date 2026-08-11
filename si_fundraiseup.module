@@ -7,14 +7,28 @@
 
 
 use Drupal\Core\Render\Markup;
+use Drupal\si_fundraiseup\FundraiseUpCsp;
 
+/**
+ * Implements hook_page_attachments().
+ */
 function si_fundraiseup_page_attachments(array &$attachments) {
 
 //	$path_args = explode('/', trim(\Drupal::service('path.current')->getPath(), '/'));
 //	if ($path_args[0] !== 'admin' && preg_match('/(?:\.add_|\.edit_|mercury_editor)/m', \Drupal::routeMatch()->getRouteName()) == FALSE) {
 	if (!\Drupal::service('router.admin_context')->isAdminRoute()) {
 	$config = \Drupal::service('config.factory')->get('si_fundraiseup.settings');
-		if ($code = $config->get('code')) {
+		// The snippet, and the Content Security Policy sources derived from it,
+		// both depend on this configuration, so cached pages have to be
+		// invalidated when it changes.
+		\Drupal::service('renderer')->addCacheableDependency($attachments, $config);
+		// The code is interpolated into a JavaScript string literal below. The
+		// settings form only accepts a safe value, but filter here as well in
+		// case the stored value predates that validation or was set through
+		// configuration import. Filtering before the check keeps a value that
+		// is entirely stripped from producing a snippet with no account id.
+		$code = preg_replace('/[^A-Za-z0-9_-]/', '', $config->get('code') ?? '');
+		if ($code !== '') {
 			$script = "(function(w,d,s,n,a){if(!w[n]){var l='call,catch,on,once,set,then,track,openCheckout'
 .split(','),i,o=function(n){return'function'==typeof n?o.l.push([arguments])&&o
 :function(){return o.l.push([n,arguments])&&o}},t=d.getElementsByTagName(s)[0],
@@ -27,10 +41,59 @@ for(i=0;i<8;i++)o[l[i]]=o(l[i]);w[n]=o}
 				[
 					'#tag' => 'script',
 					'#value' => Markup::create($script),
+          '#weight' => 9999,
 				],
 				'si_fundraiseup_script',
 			];
+      if (\Drupal::moduleHandler()->moduleExists('csp') && $config->get('csp')) {
+        _si_fundraiseup_attach_csp($attachments['#attached'], $script, $config->get('csp'));
+      }
 		}
 	}
+}
 
+/**
+ * Declares the Content Security Policy requirements of the Fundraise Up widget.
+ *
+ * Declaring the sources here rather than in the CSP module's settings form
+ * keeps them beside the snippet they belong to: they are only added to the
+ * policy on responses that actually carry the snippet, they are documented in
+ * code, and they leave the policy again if this module is uninstalled.
+ *
+ * The inline snippet itself is allowed with a hash rather than a nonce. Its
+ * content is derived only from configuration, so the hash is stable and
+ * survives the page cache, whereas a per-request nonce baked into a cached page
+ * would no longer match the header sent alongside it.
+ *
+ * @param array $attached
+ *   The page's '#attached' array, altered by reference.
+ * @param string $script
+ *   The inline snippet, exactly as it is rendered into the page.
+ * @param array $options
+ *   The 'csp' portion of si_fundraiseup.settings.
+ *
+ * @see https://www.drupal.org/docs/extending-drupal/contributed-modules/contributed-module-documentation/content-security-policy/altering-a-sites-policy
+ */
+function _si_fundraiseup_attach_csp(array &$attached, string $script, array $options): void {
+
+  // Other hook_page_attachments() implementations write to the same array, so
+  // merge into it rather than overwriting it.
+  foreach (FundraiseUpCsp::getSources($options) as $directive => $sources) {
+    $attached['csp'][$directive] = array_merge($attached['csp'][$directive] ?? [], $sources);
+  }
+
+  // Where the policy already allows inline scripts there is nothing to allow,
+  // and adding a hash would switch the policy to hash-only and break every
+  // other inline script on the page. Passing 'unsafe-inline' as the fallback
+  // lets the CSP module make that decision.
+  //
+  // The class is named in full rather than imported at the top of this file so
+  // that nothing outside this guard refers to the CSP module, which keeps the
+  // file resolvable by static analysis on sites that do not have it installed.
+  // The sniff that asks for a use statement is suppressed rather than obeyed
+  // for that reason; without this, phpcbf would add the import back.
+  // phpcs:disable Drupal.Classes.FullyQualifiedNamespace.UseStatementMissing
+  $hash = \Drupal\csp\Csp::calculateHash($script);
+  $attached['csp_hash']['script-src-elem'][$hash] = [\Drupal\csp\Csp::POLICY_UNSAFE_INLINE];
+  // phpcs:enable Drupal.Classes.FullyQualifiedNamespace.UseStatementMissing
 }

@@ -22,3 +22,28 @@ function si_fundraiseup_install() {
 
   \Drupal::messenger()->addMessage( t('The <a href=":url">FundraiseUp code</a> must be entered.', [':url' => Url::fromRoute('si_fundraiseup.admin_settings_form')->toString()]));
 }
+
+/**
+ * Add the Content Security Policy settings.
+ */
+function si_fundraiseup_update_10001() {
+  $config = \Drupal::configFactory()->getEditable('si_fundraiseup.settings');
+
+  if ($config->get('csp') === NULL) {
+    // Match the defaults in config/install: the payment methods Fundraise Up
+    // offers out of the box are allowed, the UK only address autocomplete is
+    // not.
+    $config
+      ->set('csp.paypal', TRUE)
+      ->set('csp.google_pay', TRUE)
+      ->set('csp.address_lookup', FALSE);
+  }
+
+  // The setting was previously saved without a default, which does not match
+  // the config schema added in this release.
+  if ($config->get('code') === NULL) {
+    $config->set('code', '');
+  }
+
+  $config->save();
+}

@@ -1,2 +1,5 @@
-code:
-
+code: ''
+csp:
+  paypal: true
+  google_pay: true
+  address_lookup: false
